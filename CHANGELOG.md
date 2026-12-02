@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.7.0 — work-in-progress checkpoint
+
+Partial code published for continued development. Known issues: STATUS.md.
+
+## 1.6.1 — work-in-progress checkpoint
+
+### Added
+- OIDC authentication endpoints with Keycloak JWT validation (`backend/app/api/oidc.py`)
+  - `/api/v1/auth/token/validate` — POST endpoint for JWT token validation
+  - Keycloak realm configuration via `OIDC_ISSUER` environment variable
+  - Audience validation against `OIDC_CLIENT_ID`
+  - Demo mode fallback when Keycloak not configured, explicitly refused in production when `OIDC_ISSUER` unset
+  - Structural JWT validation in demo mode (no signature verification)
+- Configuration defaults in `backend/app/core/config.py`:
+  - `OIDC_ISSUER: str = ""` (empty by default, must be set for production auth)
+  - `OIDC_CLIENT_ID: str = ""`
+  - `OIDC_CLIENT_SECRET: str = ""`
+  - `OIDC_REDIRECT_URI: str = "http://localhost:5173/callback"`
+  - `DEMO_MODE: bool = True` (local dev only, refused in production)
+
+### Changed
+- `backend/app/api/oidc.py`: Rewrote validation endpoint logic:
+  - When `OIDC_ISSUER` configured → always Keycloak validation (demo unavailable)
+  - When `OIDC_ISSUER` not configured and `allow_demo=true` → demo mode fallback
+  - When `OIDC_ISSUER` not configured and `allow_demo=false` → 400 error (demo refused in production)
+- Removed redundant `demo_mode` query parameter from `validate_oidc_token`, unified on `allow_demo` from request body
+
+### Fixed
+- Production safety: demo mode now explicitly refused when `OIDC_ISSUER` not set and `allow_demo` not enabled
+- Consistent API: single `allow_demo` field on request body, deprecated query param removed
+- All 17 existing backend tests pass unchanged
+
 ## 1.6.0 — work-in-progress checkpoint
 
 Partial code published for continued development. Known issues: STATUS.md.
