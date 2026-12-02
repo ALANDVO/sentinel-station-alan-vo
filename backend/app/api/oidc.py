@@ -48,7 +48,7 @@ class TokenValidateRequest(BaseModel):
     token: str = Field(..., description="JWT ID token to validate")
     # Allow demo mode when no Keycloak config is set (for local dev)
     allow_demo: bool = Field(
-        False, description="Allow validation without full Keycloak config"
+        False, description="Allow validation without full Keycloak config. DEMO MODE REFUSED IN PRODUCTION when OIDC_ISSUER not set."
     )
 
 
@@ -75,7 +75,6 @@ class TokenValidateResponse(BaseModel):
 )
 async def validate_oidc_token(
     request: TokenValidateRequest,
-    demo_mode: bool = False,
 ):
     """Validate a Keycloak-signed OIDC ID token.
 
@@ -86,23 +85,25 @@ async def validate_oidc_token(
     - Expiration check
     - Return validated claims for downstream use
 
-    In the absence of full Keycloak configuration (no issuer set),
-    validation falls back to demo mode when permitted, decoding the
-    token without signature verification and returning claims if structurally valid.
+    When Keycloak is fully configured (OIDC_ISSUER set), validation is
+    performed against the configured realm. Demo mode is unavailable when
+    Keycloak is not configured, enforcing production safety.
     """
     cfg = get_settings()
 
-    # If Keycloak is fully configured, perform real validation
+    # If Keycloak is fully configured, always perform real validation
+    # (demo mode unavailable when OIDC realm is configured)
     if cfg.OIDC_ISSUER:
         return await _validate_with_keycloak(cfg, request.token)
 
-    # Fallback: demo/ development mode
-    if demo_mode or request.allow_demo:
+    # Keycloak not configured: demo mode only if explicitly allowed
+    # Demo mode is refused in production when OIDC_ISSUER is not set
+    if request.allow_demo:
         return await _validate_demo(request.token)
 
     raise HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
-        detail="Keycloak OIDC not configured. Set OIDC_ISSUER environment variable or enable demo mode.",
+        detail="Keycloak OIDC not configured. Set OIDC_ISSUER environment variable or enable demo mode with allow_demo=true.",
     )
 
 
