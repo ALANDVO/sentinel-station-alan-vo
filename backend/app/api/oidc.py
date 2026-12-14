@@ -68,6 +68,29 @@ class TokenValidateResponse(BaseModel):
     )
 
 
+class SAMLConfig(BaseModel):
+    """SAML 2.0 identity provider broker configuration."""
+
+    entity_id: str = Field(
+        ..., description="SAML entity ID (e.g. https://sentinel-station-alan-vo/sp/acs)"
+    )
+    idp_url: str = Field(
+        ..., description="SAML Identity Provider single sign-on endpoint URL"
+    )
+    rp_id: str = Field(
+        ..., description="Relying party identifier"
+    )
+    x509_cert: str = Field(
+        ..., description="X.509 certificate for SAML signature verification"
+    )
+
+    @validator("entity_id")
+    def entity_id_must_use_https(cls, v: str) -> str:
+        if v and not v.startswith("https://"):
+            raise ValueError("SAML entity ID must use HTTPS in production")
+        return v
+
+
 @router.post(
     "/token/validate",
     response_model=TokenValidateResponse,
@@ -105,6 +128,76 @@ async def validate_oidc_token(
         status_code=status.HTTP_400_BAD_REQUEST,
         detail="Keycloak OIDC not configured. Set OIDC_ISSUER environment variable or enable demo mode with allow_demo=true.",
     )
+
+
+@router.post(
+    "/saml/metadata",
+    summary="Get SAML 2.0 entity metadata",
+)
+async def saml_metadata():
+    """Return SAML 2.0 entity metadata document.
+
+    This enables SAML identity provider discovery and configuration.
+    The metadata includes the entity ID, IDP URL, and signing certificate.
+    """
+    cfg = get_settings()
+
+    if not cfg.SAML_ENTITY_ID or not cfg.SAML_IDP_URL:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="SAML not configured. Set SAML_ENTITY_ID and SAML_IDP_URL environment variables.",
+        )
+
+    import xml.etree.ElementTree as ET
+    from xml.dom import minidom
+
+    entity_id = cfg.SAML_ENTITY_ID
+    idp_url = cfg.SAML_IDP_URL
+
+    # Build minimal SAML 2.0 EntityDescriptor metadata
+    root = ET.Element(
+        "{urn:oasis:names:tc:SAML:2.0:metadata}EntityDescriptor",
+        {
+            "xmlns:urn": "urn:oasis:names:tc:SAML:2.0:metadata",
+            "entityID": entity_id,
+        },
+    )
+
+    # IDPSSODescriptor
+    idpsso = ET.SubElement(
+        root,
+        "{urn:oasis:names:tc:SAML:2.0:metadata}IDPSSODescriptor",
+        {
+            "protocolSupportEnumeration": "urn:oasis:names:tc:SAML:2.0:protocol",
+        },
+    )
+
+    # KeyDescriptors
+    key_desc = ET.SubElement(
+        idpsso,
+        "{urn:oasis:names:tc:SAML:2.0:metadata}KeyDescriptor",
+        {"use": "signing"},
+    )
+    ET.SubElement(
+        key_desc,
+        "{urn:oasis:names:tc:SAML:2.0:metadata}X509Certificate",
+    ).text = cfg.SAML_CERT or ""
+
+    # SingleSignOnService
+    ET.SubElement(
+        idpsso,
+        "{urn:oasis:names:tc:SAML:2.0:metadata}SingleSignOnService",
+        {
+            "Binding": "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect",
+            "Location": idp_url,
+        },
+    )
+
+    rough_string = ET.tostring(root, encoding="unicode")
+    # Minify-ish formatting
+    formatted = rough_string.replace(">", ">\n").replace("<", "<")
+
+    return {"metadata_xml": formatted}
 
 
 async def _validate_with_keycloak(cfg, token: str) -> TokenValidateResponse:

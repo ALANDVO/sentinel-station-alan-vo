@@ -39,6 +39,12 @@ class Settings(BaseSettings):
     OIDC_CLIENT_SECRET: str = ""
     OIDC_REDIRECT_URI: str = "http://localhost:5173/callback"
 
+    # Auth (SAML 2.0 identity provider broker)
+    SAML_ENTITY_ID: str = ""
+    SAML_IDP_URL: str = ""
+    SAML_RP_ID: str = ""
+    SAML_CERT: str = ""
+
     # Demo mode (local only)
     DEMO_MODE: bool = True
 
